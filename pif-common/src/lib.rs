@@ -292,12 +292,6 @@ impl PifProfile {
                 return Err(format!("stored {name} does not match fingerprint"));
             }
         }
-        if self.manufacturer != "Google" || self.brand != "google" {
-            return Err("stored PIF profile must describe a Google device".to_string());
-        }
-        if self.build_type != "user" || self.tags != "release-keys" {
-            return Err("stored fingerprint must describe a user/release-keys build".to_string());
-        }
         Ok(())
     }
 
