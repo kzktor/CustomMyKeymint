@@ -168,9 +168,10 @@ without network access or a supplied keybox. It reads the local build
 fingerprint, manufacturer, security patch date, vbmeta digest and device form
 factor, writes `map[3]`, `map[5]`, `map[7]` and `map[8] = "green"` into the RKP
 provisioning extension, generates fresh P-256 root, intermediate and
-provisioning keys, and installs the result as `keybox_forged.xml`. The
-provisioning certificate is valid for 14 days, so regenerating it replaces the
-previous forged identity.
+provisioning keys, and installs the result as `keybox_forged.xml`, hot-reloading
+it for apps with the **Forge certificate** switch enabled. No separate keybox
+selection step is needed. The provisioning certificate is valid for 14 days, so
+regenerating it replaces the previous forged identity.
 
 ## Embedded WebUI
 
@@ -428,11 +429,14 @@ fields are ignored. The imported profile uses the same validated JSON, atomic
 replacement, read-back, and target-process refresh path as a downloaded profile.
 
 The same dialog can generate `/sdcard/Download/pif.json` from the current
-device's local build information. It writes the standard uppercase PIF fields
-`FINGERPRINT`, `MANUFACTURER`, `MODEL`, `SECURITY_PATCH`, and, when available,
-`DEVICE_INITIAL_SDK_INT`, validates the document through the same import path,
-and leaves the active PIF profile unchanged. The generated file can then be
-imported through the file picker or copied to another device.
+device's local build information and apply it immediately. It writes the
+standard uppercase PIF fields `FINGERPRINT`, `MANUFACTURER`, `MODEL`,
+`SECURITY_PATCH`, and, when available, `DEVICE_INITIAL_SDK_INT`, validates the
+document through the same import path, atomically replaces the active PIF
+profile, and refreshes Google Play services and Play Store. Existing
+`spoofBuild`, `spoofProps`, and `spoofVendingBuild` switches are preserved; an
+inactive profile starts with all three enabled. The generated file remains in
+shared storage for reuse on another device.
 
 The native helper accepts only the fixed feed paths, validates every catalog
 entry, requires `FINGERPRINT`, `MANUFACTURER`, `MODEL`, and `SECURITY_PATCH`

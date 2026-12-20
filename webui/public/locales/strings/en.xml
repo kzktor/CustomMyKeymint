@@ -365,13 +365,13 @@
     <string name="prompt_forged_keybox_replace_error">Forged Keybox replacement failed: %s</string>
     <string name="app_forge_cert_title">Forge certificate</string>
     <string name="app_forge_cert_desc">Use the forged Keybox certificate chain for this app. It applies only to TEE attestation and requires OMK scope.</string>
-    <string name="menu_generate_forged_keybox">Generate forged Keybox</string>
-    <string name="tools_generate_forged_keybox_desc">Generate and install a forged certificate chain from this device's local fingerprint, manufacturer, security patch and vbmeta digest.</string>
-    <string name="prompt_forged_keybox_generated">A forged Keybox was generated from local device information and installed.</string>
+    <string name="menu_generate_forged_keybox">Generate and apply forged Keybox</string>
+    <string name="tools_generate_forged_keybox_desc">Generate and immediately apply a forged certificate chain from this device's local fingerprint, manufacturer, security patch and vbmeta digest.</string>
+    <string name="prompt_forged_keybox_generated">A forged Keybox was generated from local device information and applied immediately to enabled apps.</string>
     <string name="prompt_forged_keybox_generate_error">Forged Keybox generation failed: %s</string>
-    <string name="pif_generate_local_title">Generate local pif.json</string>
-    <string name="pif_generate_local_desc">Create /sdcard/Download/pif.json from this device's fingerprint, manufacturer, model, security patch and SDK.</string>
-    <string name="prompt_local_pif_generated">Generated local pif.json: %s</string>
+    <string name="pif_generate_local_title">Generate and apply local pif.json</string>
+    <string name="pif_generate_local_desc">Create /sdcard/Download/pif.json from this device's fingerprint, manufacturer, model, security patch and SDK, then apply it to PIF spoofing immediately.</string>
+    <string name="prompt_local_pif_generated">Generated and applied local pif.json: %s</string>
     <string name="prompt_local_pif_generate_error">Unable to generate local pif.json: %s</string>
     <string name="pif_preview_generate_unavailable">Local pif.json generation is available on the device only.</string>
 </resources>

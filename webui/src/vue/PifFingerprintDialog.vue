@@ -277,7 +277,9 @@ async function generateLocalPif(): Promise<void> {
   try {
     await afterPaint()
     const path = await props.cli.generateLocalPif()
-    emit('notify', tr('prompt_local_pif_generated', 'Generated local pif.json: %s', path))
+    emit('notify', tr('prompt_local_pif_generated', 'Generated and applied local pif.json: %s', path))
+    emit('changed')
+    emit('update:modelValue', false)
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error)
     emit('notify', tr('prompt_local_pif_generate_error', 'Unable to generate local pif.json: %s', detail), true)

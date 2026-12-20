@@ -313,13 +313,25 @@ fn local_initial_sdk_int() -> Option<i32> {
 }
 
 /// Writes a PIF-compatible JSON profile for the current device to shared
-/// storage. The selected PIF profile, if any, is left unchanged.
+/// storage and immediately activates it. Existing PIF spoof switches are
+/// preserved; an inactive profile starts with all three switches enabled.
 pub fn generate_local_pif_json() -> Result<String> {
     let fingerprint = local_property("ro.build.fingerprint")?;
     let manufacturer = local_property("ro.product.manufacturer")?;
     let model = local_property("ro.product.model")?;
     let security_patch = local_property("ro.build.version.security_patch")?;
     let device_initial_sdk_int = local_initial_sdk_int();
+    let defaults = load_profile(Path::new(PROFILE_PATH))?
+        .map(|profile| PifImportDefaults {
+            spoof_build: profile.spoof_build,
+            spoof_props: profile.spoof_props,
+            spoof_vending_build: profile.spoof_vending_build,
+        })
+        .unwrap_or(PifImportDefaults {
+            spoof_build: true,
+            spoof_props: true,
+            spoof_vending_build: true,
+        });
     let document = LocalPifDocument {
         fingerprint: &fingerprint,
         manufacturer: &manufacturer,
@@ -329,12 +341,9 @@ pub fn generate_local_pif_json() -> Result<String> {
     };
     let json =
         serde_json::to_string_pretty(&document).context("failed to serialize local PIF profile")?;
-    PifProfile::from_import(
-        json.as_bytes(),
-        PifImportDefaults { spoof_build: true, spoof_props: true, spoof_vending_build: true },
-    )
-    .map_err(anyhow::Error::msg)
-    .context("generated local pif.json failed validation")?;
+    let profile = PifProfile::from_import(json.as_bytes(), defaults)
+        .map_err(anyhow::Error::msg)
+        .context("generated local pif.json failed validation")?;
 
     let path = Path::new(LOCAL_PIF_EXPORT_PATH);
     if let Some(parent) = path.parent() {
@@ -348,6 +357,7 @@ pub fn generate_local_pif_json() -> Result<String> {
     }
     fs::write(path, format!("{json}\n"))
         .with_context(|| format!("failed to write {}", path.display()))?;
+    persist_and_activate(&profile)?;
 
     serde_json::to_string(&LocalPifResult {
         path: LOCAL_PIF_EXPORT_PATH,
