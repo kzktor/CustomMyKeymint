@@ -196,6 +196,7 @@ pub fn generate_forged_keybox_xml(input: &ForgeInputs) -> Result<String> {
     ca2_params.distinguished_name.push(DnType::CommonName, "Droid CA2");
     ca2_params.distinguished_name.push(DnType::OrganizationName, "Google LLC");
     ca2_params.key_usages = ca_key_usage();
+    ca2_params.use_authority_key_identifier_extension = true;
     set_validity(&mut ca2_params, input.now_days, 30, 900);
     let ca2_key = KeyPair::generate().context("cannot generate CA2 key")?;
     let ca2_certificate = ca2_params.signed_by(&ca2_key, &root_issuer)?;
@@ -206,6 +207,7 @@ pub fn generate_forged_keybox_xml(input: &ForgeInputs) -> Result<String> {
     ca3_params.distinguished_name.push(DnType::CommonName, "Droid CA3");
     ca3_params.distinguished_name.push(DnType::OrganizationName, "Google LLC");
     ca3_params.key_usages = vec![KeyUsagePurpose::KeyCertSign];
+    ca3_params.use_authority_key_identifier_extension = true;
     set_validity(&mut ca3_params, input.now_days, 10, 60);
     let ca3_key = KeyPair::generate().context("cannot generate CA3 key")?;
     let ca3_certificate = ca3_params.signed_by(&ca3_key, &ca2_issuer)?;
@@ -216,6 +218,7 @@ pub fn generate_forged_keybox_xml(input: &ForgeInputs) -> Result<String> {
     leaf_params.distinguished_name.push(DnType::CommonName, hex::encode(&leaf_serial_bytes));
     leaf_params.distinguished_name.push(DnType::OrganizationName, "TEE");
     leaf_params.key_usages = leaf_key_usage();
+    leaf_params.use_authority_key_identifier_extension = true;
     leaf_params.custom_extensions.push(CustomExtension::from_oid_content(
         RKP_PROVISIONING_OID,
         rkp_provisioning_cbor(input),
