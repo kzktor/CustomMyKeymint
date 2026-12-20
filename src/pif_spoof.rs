@@ -299,12 +299,14 @@ fn local_property(name: &str) -> Result<String> {
 
 fn local_initial_sdk_int() -> Option<i32> {
     for name in ["ro.product.first_api_level", "ro.build.version.sdk"] {
-        if let Ok(value) = rsproperties::get::<String>(name) {
-            if let Ok(sdk) = value.trim().parse::<i32>() {
-                if sdk > 0 {
-                    return Some(sdk);
-                }
-            }
+        let Ok(value) = rsproperties::get::<String>(name) else {
+            continue;
+        };
+        let Ok(sdk) = value.trim().parse::<i32>() else {
+            continue;
+        };
+        if sdk > 0 {
+            return Some(sdk);
         }
     }
     None
