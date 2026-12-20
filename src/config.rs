@@ -831,10 +831,7 @@ impl Config {
         let user = uid / kmr_common::consts::AID_USER_OFFSET;
         packages.iter().any(|package| {
             let user_target = format!("{package}@{user}");
-            self.forged_cert
-                .apps
-                .iter()
-                .any(|target| target == package || target == &user_target)
+            self.forged_cert.apps.iter().any(|target| target == package || target == &user_target)
         })
     }
 
@@ -883,10 +880,8 @@ pub fn app_patch_levels_json() -> Result<String> {
 
 pub fn forged_cert_apps_json() -> Result<String> {
     let config_file = load_config_file()?;
-    serde_json::to_string(
-        &serde_json::json!({ "forged_cert_apps": config_file.forged_cert.apps }),
-    )
-    .context("failed to encode forged-certificate apps")
+    serde_json::to_string(&serde_json::json!({ "forged_cert_apps": config_file.forged_cert.apps }))
+        .context("failed to encode forged-certificate apps")
 }
 
 pub fn save_forged_cert_app_base64(payload: &str) -> Result<()> {
@@ -913,7 +908,10 @@ fn save_forged_cert_app_base64_to_path(path: &Path, payload: &str) -> Result<()>
     let update: Update =
         serde_json::from_slice(&decoded).context("invalid forged-certificate JSON")?;
     if app_patch_target(&update.target).is_none() {
-        bail!("invalid forged-cert target {:?}; expected package or package@user_id", update.target);
+        bail!(
+            "invalid forged-cert target {:?}; expected package or package@user_id",
+            update.target
+        );
     }
 
     let _write_guard =

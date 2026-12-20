@@ -231,8 +231,7 @@ impl Drop for ForgedKeyboxGuard {
 }
 
 pub(crate) fn select_forged_keybox(selected: bool) -> ForgedKeyboxGuard {
-    let previous =
-        FORGED_KEYBOX_SELECTED.with(|current| current.replace(selected));
+    let previous = FORGED_KEYBOX_SELECTED.with(|current| current.replace(selected));
     ForgedKeyboxGuard { previous }
 }
 
@@ -1620,11 +1619,7 @@ fn load_forged_keybox(path: &str) -> Result<Option<KeyBox>> {
 }
 
 fn reload_forged_keybox_locked() -> Result<bool> {
-    let previous = FORGED_KEYBOX
-        .read()
-        .unwrap()
-        .as_ref()
-        .map(KeyBox::identity_digest);
+    let previous = FORGED_KEYBOX.read().unwrap().as_ref().map(KeyBox::identity_digest);
     let loaded = load_forged_keybox(FORGED_KEYBOX_PATH)?;
     let loaded_present = loaded.is_some();
     let changed = previous != loaded.as_ref().map(KeyBox::identity_digest);
