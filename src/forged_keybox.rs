@@ -253,22 +253,16 @@ pub fn generate_forged_keybox_xml(input: &ForgeInputs) -> Result<String> {
 }
 
 fn collect_local_inputs() -> Result<ForgeInputs> {
-    let config = crate::config::config().read().ok().map(|config| config.clone());
-    let manufacturer = read_prop("ro.product.manufacturer")
-        .or_else(|| config.as_ref().map(|config| config.device.manufacturer.clone()))
-        .context("local manufacturer is unavailable")?;
+    let manufacturer =
+        read_prop("ro.product.manufacturer").context("local manufacturer is unavailable")?;
     let fingerprint =
         read_prop("ro.build.fingerprint").context("local build fingerprint is unavailable")?;
     let vb_hash = read_prop("ro.boot.vbmeta.digest")
         .map(|value| value.to_ascii_lowercase())
         .filter(|value| is_hex_digest(value))
-        .or_else(|| config.as_ref().map(|config| hex::encode(config.trust.vb_hash)))
         .context("local vbmeta digest is unavailable")?;
     let security_patch = read_prop("ro.build.version.security_patch")
         .and_then(|value| parse_security_patch(&value))
-        .or_else(|| {
-            config.as_ref().and_then(|config| parse_security_patch(&config.trust.security_patch))
-        })
         .context("local security patch date is unavailable")?;
     let characteristics = read_prop("ro.build.characteristics").unwrap_or_default();
     let device_type = if characteristics.split(',').any(|part| part.eq_ignore_ascii_case("tablet"))
