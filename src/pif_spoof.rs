@@ -338,8 +338,13 @@ pub fn generate_local_pif_json() -> Result<String> {
 
     let path = Path::new(LOCAL_PIF_EXPORT_PATH);
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)
-            .with_context(|| format!("failed to create {}", parent.display()))?;
+        match fs::create_dir_all(parent) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(error) => {
+                return Err(error).with_context(|| format!("failed to create {}", parent.display()))
+            }
+        }
     }
     fs::write(path, format!("{json}\n"))
         .with_context(|| format!("failed to write {}", path.display()))?;
