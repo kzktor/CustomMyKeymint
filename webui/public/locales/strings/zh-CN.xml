@@ -365,4 +365,8 @@
     <string name="prompt_forged_keybox_replace_error">更换伪造 Keybox 失败：%s</string>
     <string name="app_forge_cert_title">伪造证书</string>
     <string name="app_forge_cert_desc">为此应用使用伪造的 Keybox 证书链；仅对 TEE 证明生效，且应用需在 OMK 范围内。</string>
+    <string name="menu_generate_forged_keybox">生成本地伪造Keybox</string>
+    <string name="tools_generate_forged_keybox_desc">基于本机指纹、厂商、安全补丁和 vbmeta 摘要生成并安装伪造证书链。</string>
+    <string name="prompt_forged_keybox_generated">已基于本机信息生成并安装伪造 Keybox。</string>
+    <string name="prompt_forged_keybox_generate_error">生成伪造 Keybox 失败：%s</string>
 </resources>

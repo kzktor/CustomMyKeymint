@@ -835,6 +835,23 @@ export class Cli {
     await this.#run(keymint, ['--webui-install-forged-keybox', ...chunks])
   }
 
+  async generateForgedKeybox(): Promise<void> {
+    const { keymint } = await this.#getHelperPaths()
+    const output = await this.#run(keymint, ['--webui-generate-forged-keybox'], 4096)
+    const result = parseCanonicalJson(output, 'forged Keybox generation result')
+    if (!isRecord(result)
+        || !hasOnlyKeys(result, ['manufacturer', 'fingerprint', 'vb_hash', 'security_patch', 'device_type', 'certificates', 'valid_days'])
+        || typeof result.manufacturer !== 'string'
+        || typeof result.fingerprint !== 'string'
+        || typeof result.vb_hash !== 'string'
+        || typeof result.security_patch !== 'number'
+        || typeof result.device_type !== 'string'
+        || result.certificates !== 4
+        || typeof result.valid_days !== 'number') {
+      throw new Error('OMK returned an invalid forged Keybox generation result')
+    }
+  }
+
   async getScoop(): Promise<string[]> {
     const output = await this.#runInject(['--webui-get-scoop'])
     let parsed: unknown

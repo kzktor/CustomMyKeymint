@@ -19,6 +19,7 @@ import { isSecurityPatchDate } from '../security_patch'
 export type ToolEvent =
   | 'installKeybox'
   | 'installForgedKeybox'
+  | 'generateForgedKeybox'
   | 'syncSecurityPatch'
   | 'restoreSecurityPatch'
   | 'customSecurityPatch'
@@ -53,12 +54,14 @@ const props = defineProps<{
   securityPatchBusy: BusyPatch
   maintenanceBusy: 'gms' | 'rkp' | null
   rkpIssuanceBusy: boolean
+  forgedKeyboxBusy: boolean
   securityPatch: string | null
 }>()
 
 const emit = defineEmits<{
   installKeybox: []
   installForgedKeybox: []
+  generateForgedKeybox: []
   syncSecurityPatch: []
   restoreSecurityPatch: []
   applySecurityPatch: [date: string]
@@ -75,6 +78,7 @@ function runTool(event: ToolEvent): void {
   switch (event) {
     case 'installKeybox': emit('installKeybox'); break
     case 'installForgedKeybox': emit('installForgedKeybox'); break
+    case 'generateForgedKeybox': emit('generateForgedKeybox'); break
     case 'syncSecurityPatch': emit('syncSecurityPatch'); break
     case 'restoreSecurityPatch': emit('restoreSecurityPatch'); break
     case 'spoofPif': emit('spoofPif'); break
@@ -168,6 +172,13 @@ const groups = computed<{ title: string, rows: ToolRow[] }[]>(() => [
         summary: tr('tools_forged_keybox_desc', 'Choose a forged Keybox.xml for apps with the forge-certificate switch enabled.'),
       },
       {
+        key: 'forged-keybox-generate',
+        event: 'generateForgedKeybox',
+        icon: Update,
+        title: tr('menu_generate_forged_keybox', 'Generate forged Keybox'),
+        summary: tr('tools_generate_forged_keybox_desc', 'Generate a forged certificate chain from this device\'s local fingerprint, manufacturer, security patch and vbmeta digest.'),
+      },
+      {
         key: 'rkp',
         sheet: 'rkp',
         icon: Lock,
@@ -215,6 +226,7 @@ const groups = computed<{ title: string, rows: ToolRow[] }[]>(() => [
 function isBusy(event: ToolEvent): boolean {
   if (event === 'clearGmsCache' || event === 'repairRkp') return props.maintenanceBusy !== null
   if (event === 'issueRkp') return props.rkpIssuanceBusy
+  if (event === 'generateForgedKeybox') return props.forgedKeyboxBusy
   if (event === 'syncSecurityPatch' || event === 'restoreSecurityPatch') {
     return props.securityPatchBusy !== null
   }
@@ -227,6 +239,7 @@ function isActiveBusy(event: ToolEvent): boolean {
     || (event === 'clearGmsCache' && props.maintenanceBusy === 'gms')
     || (event === 'repairRkp' && props.maintenanceBusy === 'rkp')
     || (event === 'issueRkp' && props.rkpIssuanceBusy)
+    || (event === 'generateForgedKeybox' && props.forgedKeyboxBusy)
 }
 
 function rowActiveBusy(row: ToolRow): boolean {

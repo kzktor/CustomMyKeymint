@@ -26,6 +26,7 @@ use crate::{
 pub mod att_mgr;
 pub mod config;
 pub mod consts;
+pub mod forged_keybox;
 pub mod global;
 pub mod gms_cache;
 pub mod keybox;
@@ -558,6 +559,16 @@ fn handle_webui_keybox_command() -> Option<Result<String, String>> {
                 })
                 .map(|()| "ok".to_string()),
         ),
+        "--webui-generate-forged-keybox" => {
+            if args.next().is_some() {
+                return Some(Err(
+                    "--webui-generate-forged-keybox does not accept arguments".to_string()
+                ));
+            }
+            Some(
+                forged_keybox::generate_local_forged_keybox().map_err(|error| format!("{error:#}")),
+            )
+        }
         "--webui-get-keybox-state" => {
             if args.next().is_some() {
                 return Some(Err("--webui-get-keybox-state does not accept arguments".to_string()));

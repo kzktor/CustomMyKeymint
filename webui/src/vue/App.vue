@@ -93,6 +93,7 @@ const keyboxOpen = ref(false)
 const keyboxTarget = ref<'normal' | 'forged'>('normal')
 const selectedKeybox = ref<{ name: string, contents: Uint8Array } | null>(null)
 const keyboxBusy = ref(false)
+const forgedKeyboxBusy = ref(false)
 const applicationsView = ref<InstanceType<typeof ApplicationsView> | null>(null)
 const settingsView = ref<InstanceType<typeof SettingsView> | null>(null)
 const toolsView = ref<InstanceType<typeof ToolsView> | null>(null)
@@ -545,6 +546,20 @@ async function installKeybox(): Promise<void> {
   }
 }
 
+async function generateForgedKeybox(): Promise<void> {
+  if (forgedKeyboxBusy.value) return
+  forgedKeyboxBusy.value = true
+  try {
+    await afterPaint()
+    if (!isDev()) await cli.generateForgedKeybox()
+    notify(i18n.t('prompt_forged_keybox_generated'))
+  } catch (error) {
+    notify(i18n.t('prompt_forged_keybox_generate_error', error instanceof Error ? error.message : String(error)), true)
+  } finally {
+    forgedKeyboxBusy.value = false
+  }
+}
+
 async function applyPatchDate(date: string): Promise<void> {
   if (securityPatchBusy.value !== null) return
   securityPatchBusy.value = 'sync'
@@ -745,6 +760,7 @@ function onTool(event: ToolEvent): void {
   switch (event) {
     case 'installKeybox': void chooseKeybox('normal'); break
     case 'installForgedKeybox': void chooseKeybox('forged'); break
+    case 'generateForgedKeybox': void generateForgedKeybox(); break
     case 'syncSecurityPatch': void syncPatch(false); break
     case 'restoreSecurityPatch': void syncPatch(true); break
     case 'spoofPif': pifOpen.value = true; break
@@ -974,11 +990,13 @@ watch(rkpRemoveConfirmOpen, open => {
           :maintenance-busy="maintenanceBusy"
           ref="toolsView"
           :rkp-issuance-busy="rkpIssuanceBusy"
+          :forged-keybox-busy="forgedKeyboxBusy"
           :security-patch="securityPatch"
           @overlay-open="onToolsOverlayOpen"
           @overlay-close="onToolsOverlayClose"
           @install-keybox="onTool('installKeybox')"
           @install-forged-keybox="onTool('installForgedKeybox')"
+          @generate-forged-keybox="onTool('generateForgedKeybox')"
           @sync-security-patch="onTool('syncSecurityPatch')"
           @restore-security-patch="onTool('restoreSecurityPatch')"
           @apply-security-patch="applyPatchDate"

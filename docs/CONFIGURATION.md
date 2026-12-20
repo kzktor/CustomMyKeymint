@@ -163,6 +163,15 @@ certificate** switch. The setting is persisted under `[forged_cert] apps` and
 applies to new requests; restart the app to rebuild an existing attestation
 chain. The selected app must also have **OMK app scope** enabled.
 
+The WebUI Tools action **Generate forged Keybox** builds a local forged chain
+without network access or a supplied keybox. It reads the local build
+fingerprint, manufacturer, security patch date, vbmeta digest and device form
+factor, writes `map[3]`, `map[5]`, `map[7]` and `map[8] = "green"` into the RKP
+provisioning extension, generates fresh P-256 root, intermediate and
+provisioning keys, and installs the result as `keybox_forged.xml`. The
+provisioning certificate is valid for 14 days, so regenerating it replaces the
+previous forged identity.
+
 ## Embedded WebUI
 
 The module includes a WebUI for selecting packages in `scoop`, installing a

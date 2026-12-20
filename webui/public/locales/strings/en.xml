@@ -365,4 +365,8 @@
     <string name="prompt_forged_keybox_replace_error">Forged Keybox replacement failed: %s</string>
     <string name="app_forge_cert_title">Forge certificate</string>
     <string name="app_forge_cert_desc">Use the forged Keybox certificate chain for this app. It applies only to TEE attestation and requires OMK scope.</string>
+    <string name="menu_generate_forged_keybox">Generate forged Keybox</string>
+    <string name="tools_generate_forged_keybox_desc">Generate and install a forged certificate chain from this device's local fingerprint, manufacturer, security patch and vbmeta digest.</string>
+    <string name="prompt_forged_keybox_generated">A forged Keybox was generated from local device information and installed.</string>
+    <string name="prompt_forged_keybox_generate_error">Forged Keybox generation failed: %s</string>
 </resources>
