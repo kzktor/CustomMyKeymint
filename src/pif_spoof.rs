@@ -20,6 +20,7 @@ use ureq::http::Uri;
 use crate::{root_path, security_patch, webui_http};
 
 const PROFILE_PATH: &str = root_path!("data/pif_fingerprint.json");
+const LOCAL_PIF_EXPORT_PATH: &str = "/sdcard/Download/pif.json";
 // Match the source order used by upstream PlayIntegrityFix's WebUI device feed.
 const JSDELIVR_BASE: &str = "https://fastly.jsdelivr.net/gh/KOWX712/PlayIntegrityFix@bot";
 const RAW_BASE: &str = "https://raw.githubusercontent.com/KOWX712/PlayIntegrityFix/bot";
@@ -78,6 +79,7 @@ struct DisabledState {
 #[derive(Debug, Serialize)]
 struct EnabledState<'a> {
     enabled: bool,
+    manufacturer: &'a str,
     model: &'a str,
     product: &'a str,
     fingerprint: &'a str,
@@ -86,6 +88,30 @@ struct EnabledState<'a> {
     spoof_build: bool,
     spoof_props: bool,
     spoof_vending_build: bool,
+}
+
+#[derive(Debug, Serialize)]
+struct LocalPifDocument<'a> {
+    #[serde(rename = "FINGERPRINT")]
+    fingerprint: &'a str,
+    #[serde(rename = "MANUFACTURER")]
+    manufacturer: &'a str,
+    #[serde(rename = "MODEL")]
+    model: &'a str,
+    #[serde(rename = "SECURITY_PATCH")]
+    security_patch: &'a str,
+    #[serde(rename = "DEVICE_INITIAL_SDK_INT", skip_serializing_if = "Option::is_none")]
+    device_initial_sdk_int: Option<i32>,
+}
+
+#[derive(Debug, Serialize)]
+struct LocalPifResult<'a> {
+    path: &'a str,
+    fingerprint: &'a str,
+    manufacturer: &'a str,
+    model: &'a str,
+    security_patch: &'a str,
+    device_initial_sdk_int: Option<i32>,
 }
 
 pub fn list_devices() -> Result<String> {
@@ -245,6 +271,7 @@ fn state_json(profile: Option<&PifProfile>) -> Result<String> {
             profile.validate().map_err(anyhow::Error::msg)?;
             serde_json::to_string(&EnabledState {
                 enabled: true,
+                manufacturer: &profile.manufacturer,
                 model: &profile.model,
                 product: &profile.product,
                 fingerprint: &profile.fingerprint,
@@ -258,6 +285,72 @@ fn state_json(profile: Option<&PifProfile>) -> Result<String> {
         None => serde_json::to_string(&DisabledState { enabled: false }),
     }
     .context("failed to serialize PIF fingerprint state")
+}
+
+fn local_property(name: &str) -> Result<String> {
+    let value = rsproperties::get::<String>(name)
+        .map_err(|error| anyhow!("failed to read {name}: {error}"))?;
+    let value = value.trim();
+    if value.is_empty() {
+        bail!("{name} is empty");
+    }
+    Ok(value.to_string())
+}
+
+fn local_initial_sdk_int() -> Option<i32> {
+    for name in ["ro.product.first_api_level", "ro.build.version.sdk"] {
+        if let Ok(value) = rsproperties::get::<String>(name) {
+            if let Ok(sdk) = value.trim().parse::<i32>() {
+                if sdk > 0 {
+                    return Some(sdk);
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Writes a PIF-compatible JSON profile for the current device to shared
+/// storage. The selected PIF profile, if any, is left unchanged.
+pub fn generate_local_pif_json() -> Result<String> {
+    let fingerprint = local_property("ro.build.fingerprint")?;
+    let manufacturer = local_property("ro.product.manufacturer")?;
+    let model = local_property("ro.product.model")?;
+    let security_patch = local_property("ro.build.version.security_patch")?;
+    let device_initial_sdk_int = local_initial_sdk_int();
+    let document = LocalPifDocument {
+        fingerprint: &fingerprint,
+        manufacturer: &manufacturer,
+        model: &model,
+        security_patch: &security_patch,
+        device_initial_sdk_int,
+    };
+    let json =
+        serde_json::to_string_pretty(&document).context("failed to serialize local PIF profile")?;
+    PifProfile::from_import(
+        json.as_bytes(),
+        PifImportDefaults { spoof_build: true, spoof_props: true, spoof_vending_build: true },
+    )
+    .map_err(anyhow::Error::msg)
+    .context("generated local pif.json failed validation")?;
+
+    let path = Path::new(LOCAL_PIF_EXPORT_PATH);
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)
+            .with_context(|| format!("failed to create {}", parent.display()))?;
+    }
+    fs::write(path, format!("{json}\n"))
+        .with_context(|| format!("failed to write {}", path.display()))?;
+
+    serde_json::to_string(&LocalPifResult {
+        path: LOCAL_PIF_EXPORT_PATH,
+        fingerprint: &fingerprint,
+        manufacturer: &manufacturer,
+        model: &model,
+        security_patch: &security_patch,
+        device_initial_sdk_int,
+    })
+    .context("failed to encode local PIF generation result")
 }
 
 fn load_profile(path: &Path) -> Result<Option<PifProfile>> {
@@ -446,7 +539,7 @@ mod tests {
         assert_eq!(state_json(None).unwrap(), r#"{"enabled":false}"#);
         assert_eq!(
             state_json(Some(&profile)).unwrap(),
-            r#"{"enabled":true,"model":"Pixel 6","product":"oriole_beta","fingerprint":"google/oriole_beta/oriole:CANARY/ZP11.260717.006/16004061:user/release-keys","security_patch":"2026-08-05","device_initial_sdk_int":32,"spoof_build":true,"spoof_props":true,"spoof_vending_build":true}"#
+            r#"{"enabled":true,"manufacturer":"Google","model":"Pixel 6","product":"oriole_beta","fingerprint":"google/oriole_beta/oriole:CANARY/ZP11.260717.006/16004061:user/release-keys","security_patch":"2026-08-05","device_initial_sdk_int":32,"spoof_build":true,"spoof_props":true,"spoof_vending_build":true}"#
         );
     }
 

@@ -369,4 +369,9 @@
     <string name="tools_generate_forged_keybox_desc">基于本机指纹、厂商、安全补丁和 vbmeta 摘要生成并安装伪造证书链。</string>
     <string name="prompt_forged_keybox_generated">已基于本机信息生成并安装伪造 Keybox。</string>
     <string name="prompt_forged_keybox_generate_error">生成伪造 Keybox 失败：%s</string>
+    <string name="pif_generate_local_title">生成本机 pif.json</string>
+    <string name="pif_generate_local_desc">基于本机指纹、厂商、型号、安全补丁和初始 SDK 生成 /sdcard/Download/pif.json。</string>
+    <string name="prompt_local_pif_generated">已生成本机 pif.json：%s</string>
+    <string name="prompt_local_pif_generate_error">生成本机 pif.json 失败：%s</string>
+    <string name="pif_preview_generate_unavailable">本机 pif.json 生成仅在设备上可用。</string>
 </resources>

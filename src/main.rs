@@ -839,6 +839,14 @@ fn handle_webui_pif_command() -> Option<Result<String, String>> {
             }
             Some(pif_spoof::list_devices().map_err(|error| format!("{error:#}")))
         }
+        "--webui-generate-local-pif" => {
+            if args.next().is_some() {
+                return Some(Err(
+                    "--webui-generate-local-pif does not accept arguments".to_string()
+                ));
+            }
+            Some(pif_spoof::generate_local_pif_json().map_err(|error| format!("{error:#}")))
+        }
         "--webui-apply-pif-fingerprint" => {
             let product = match args.next() {
                 Some(product) => product,

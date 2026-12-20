@@ -317,9 +317,9 @@ do not match either source or level are shown as unknown. The
 security-patch card reads the current
 `ro.build.version.security_patch` runtime property. **TEE: Normal** is shown
 only after the injector reaches OMK and obtains the Trusted Environment
-security level. The spoofed-device value is the Pixel model in OMK's active PIF
-profile; it describes the configured target and is not a separate live check of
-a Google Play services process.
+security level. The spoofed-device value is the manufacturer and model from
+OMK's active PIF profile; it describes the configured target and is not a
+separate live check of a Google Play services process.
 
 The Keybox card checks every certificate serial number from both presented
 algorithm chains against Google's attestation status list at
@@ -426,6 +426,13 @@ fingerprint are rejected, as are enabled `spoofProvider`, `spoofSignature`,
 values; omitted settings keep the current switch values. Other unsupported
 fields are ignored. The imported profile uses the same validated JSON, atomic
 replacement, read-back, and target-process refresh path as a downloaded profile.
+
+The same dialog can generate `/sdcard/Download/pif.json` from the current
+device's local build information. It writes the standard uppercase PIF fields
+`FINGERPRINT`, `MANUFACTURER`, `MODEL`, `SECURITY_PATCH`, and, when available,
+`DEVICE_INITIAL_SDK_INT`, validates the document through the same import path,
+and leaves the active PIF profile unchanged. The generated file can then be
+imported through the file picker or copied to another device.
 
 The native helper accepts only the fixed feed paths, validates every catalog
 entry, requires `FINGERPRINT`, `MANUFACTURER`, `MODEL`, and `SECURITY_PATCH`

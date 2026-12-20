@@ -38,6 +38,7 @@ export interface PifDevice {
 
 export interface EnabledPifFingerprintState {
   enabled: true
+  manufacturer: string
   model: string
   product: string
   fingerprint: string
@@ -332,9 +333,10 @@ function parsePifState(output: string): PifFingerprintState {
     return { enabled: false }
   }
   if (!hasOnlyKeys(parsed, [
-        'enabled', 'model', 'product', 'fingerprint', 'security_patch',
+        'enabled', 'manufacturer', 'model', 'product', 'fingerprint', 'security_patch',
         'device_initial_sdk_int', 'spoof_build', 'spoof_props', 'spoof_vending_build',
       ])
+      || !isSafeText(parsed.manufacturer, MAX_PIF_MODEL_LENGTH)
       || !isSafeText(parsed.model, MAX_PIF_MODEL_LENGTH)
       || !isPifProduct(parsed.product)
       || !isSafeText(parsed.fingerprint, MAX_PIF_FINGERPRINT_LENGTH)
@@ -351,6 +353,7 @@ function parsePifState(output: string): PifFingerprintState {
   }
   return {
     enabled: true,
+    manufacturer: parsed.manufacturer,
     model: parsed.model,
     product: parsed.product,
     fingerprint: parsed.fingerprint,
@@ -1026,6 +1029,35 @@ export class Cli {
       MAX_PIF_STATE_BYTES,
     )
     return parsePifState(output)
+  }
+
+  async generateLocalPif(): Promise<string> {
+    const { keymint } = await this.#getHelperPaths()
+    const output = await this.#run(
+      keymint,
+      ['--webui-generate-local-pif'],
+      4096,
+    )
+    const parsed = parseCanonicalJson(output, 'local PIF generation result')
+    if (!isRecord(parsed)
+        || !hasOnlyKeys(parsed, [
+          'path', 'fingerprint', 'manufacturer', 'model', 'security_patch',
+          'device_initial_sdk_int',
+        ])
+        || typeof parsed.path !== 'string'
+        || !parsed.path.startsWith('/sdcard/Download/')
+        || !isSafeText(parsed.fingerprint, MAX_PIF_FINGERPRINT_LENGTH)
+        || !isSafeText(parsed.manufacturer, MAX_PIF_MODEL_LENGTH)
+        || !isSafeText(parsed.model, MAX_PIF_MODEL_LENGTH)
+        || !isSafeText(parsed.security_patch, 10)
+        || !isSecurityPatchDate(parsed.security_patch)
+        || !(parsed.device_initial_sdk_int === null
+          || (typeof parsed.device_initial_sdk_int === 'number'
+            && Number.isInteger(parsed.device_initial_sdk_int)
+            && parsed.device_initial_sdk_int > 0))) {
+      throw new Error('OMK returned an invalid local PIF generation result')
+    }
+    return parsed.path
   }
 
   async listPifDevices(): Promise<PifDevice[]> {

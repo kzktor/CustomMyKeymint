@@ -402,6 +402,16 @@ function saveTargets(): Promise<boolean> {
   return targetsSavePromise
 }
 
+function formatSpoofedDevice(manufacturer: string, model: string): string {
+  const maker = manufacturer.trim()
+  const name = model.trim()
+  if (!maker) return name
+  const lowerName = name.toLowerCase()
+  const lowerMaker = maker.toLowerCase()
+  if (lowerName === lowerMaker || lowerName.startsWith(`${lowerMaker} `)) return name
+  return `${maker} ${name}`
+}
+
 async function refreshIdentity(force = false): Promise<void> {
   // The refresh path always queries the current backend state; keep the
   // parameter for callers that request an explicit refresh after a mutation.
@@ -441,7 +451,7 @@ async function refreshIdentity(force = false): Promise<void> {
     else teeStatus.value = 'error'
     if (pif.status === 'fulfilled') {
       spoofedDevice.value = pif.value.enabled
-        ? (/^google\s/i.test(pif.value.model) ? pif.value.model : `Google ${pif.value.model}`)
+        ? formatSpoofedDevice(pif.value.manufacturer, pif.value.model)
         : null
     }
     // The revocation check is a network round trip, so it must not gate the
