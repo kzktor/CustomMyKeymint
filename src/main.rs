@@ -551,6 +551,13 @@ fn handle_webui_keybox_command() -> Option<Result<String, String>> {
                 })
                 .map(|()| "ok".to_string()),
         ),
+        "--webui-install-forged-keybox" => Some(
+            decode_webui_keybox_payload(args.collect())
+                .and_then(|contents| {
+                    keybox::install_forged_keybox_xml(&contents).map_err(|e| format!("{e:#}"))
+                })
+                .map(|()| "ok".to_string()),
+        ),
         "--webui-get-keybox-state" => {
             if args.next().is_some() {
                 return Some(Err("--webui-get-keybox-state does not accept arguments".to_string()));
@@ -649,6 +656,29 @@ fn handle_webui_app_patch_command(
                 ));
             }
             Some(config::app_patch_levels_json().map_err(|error| format!("{error:#}")))
+        }
+        "--webui-get-forged-cert-apps" => {
+            if args.next().is_some() {
+                return Some(Err(
+                    "--webui-get-forged-cert-apps does not accept arguments".to_string()
+                ));
+            }
+            Some(config::forged_cert_apps_json().map_err(|error| format!("{error:#}")))
+        }
+        "--webui-set-forged-cert-app-base64" => {
+            let Some(payload) = args.next() else {
+                return Some(Err(
+                    "--webui-set-forged-cert-app-base64 requires one payload".to_string()
+                ));
+            };
+            if payload.len() > 1024 || args.next().is_some() {
+                return Some(Err("invalid forged-cert payload arguments".to_string()));
+            }
+            Some(
+                config::save_forged_cert_app_base64(&payload)
+                    .map(|()| "forged_cert_app_saved".to_string())
+                    .map_err(|error| format!("{error:#}")),
+            )
         }
         "--webui-set-app-patch-levels-base64" => {
             let Some(payload) = args.next() else {

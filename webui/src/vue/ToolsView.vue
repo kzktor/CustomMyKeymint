@@ -18,6 +18,7 @@ import { isSecurityPatchDate } from '../security_patch'
 
 export type ToolEvent =
   | 'installKeybox'
+  | 'installForgedKeybox'
   | 'syncSecurityPatch'
   | 'restoreSecurityPatch'
   | 'customSecurityPatch'
@@ -57,6 +58,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   installKeybox: []
+  installForgedKeybox: []
   syncSecurityPatch: []
   restoreSecurityPatch: []
   applySecurityPatch: [date: string]
@@ -72,6 +74,7 @@ const emit = defineEmits<{
 function runTool(event: ToolEvent): void {
   switch (event) {
     case 'installKeybox': emit('installKeybox'); break
+    case 'installForgedKeybox': emit('installForgedKeybox'); break
     case 'syncSecurityPatch': emit('syncSecurityPatch'); break
     case 'restoreSecurityPatch': emit('restoreSecurityPatch'); break
     case 'spoofPif': emit('spoofPif'); break
@@ -156,6 +159,13 @@ const groups = computed<{ title: string, rows: ToolRow[] }[]>(() => [
         icon: Replace,
         title: tr('menu_replace_keybox', 'Change Keybox'),
         summary: tr('tools_keybox_desc', 'Choose a Keybox.xml file and install it for CustomMyKeymint.'),
+      },
+      {
+        key: 'forged-keybox',
+        event: 'installForgedKeybox',
+        icon: Replace,
+        title: tr('menu_replace_forged_keybox', 'Change forged Keybox'),
+        summary: tr('tools_forged_keybox_desc', 'Choose a forged Keybox.xml for apps with the forge-certificate switch enabled.'),
       },
       {
         key: 'rkp',

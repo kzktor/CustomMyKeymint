@@ -43,6 +43,8 @@ interface Props {
   active: boolean
   saveSelection: () => Promise<boolean>
   refresh: () => void
+  forgedCertApps: readonly string[]
+  setForgedCert: (target: string, enabled: boolean) => Promise<void>
 }
 
 const props = defineProps<Props>()
@@ -253,6 +255,13 @@ const activeSelection = computed(() => {
   return selected.has(selectedApp.value.packageName) || selected.has(selectedApp.value.targetKey)
 })
 
+const forgeBusy = ref(false)
+const activeForgedCert = computed(() => {
+  if (!selectedApp.value) return false
+  return props.forgedCertApps.includes(selectedApp.value.packageName)
+    || props.forgedCertApps.includes(selectedApp.value.targetKey)
+})
+
 const activeApp = computed(() => selectedApp.value
   ? entries.value.find(entry => entry.targetKey === selectedApp.value?.targetKey) ?? selectedApp.value
   : null)
@@ -393,6 +402,23 @@ async function setApplicationEnabled(enabled: boolean): Promise<void> {
   if (!app || props.loading || props.saving || !props.applyEnabled) return
   props.appList.setSelected(app.packageName, enabled)
   await props.saveSelection()
+}
+
+async function setForgedCertEnabled(enabled: boolean): Promise<void> {
+  const app = activeApp.value
+  if (!app || props.loading || props.saving || forgeBusy.value || !props.applyEnabled) return
+  forgeBusy.value = true
+  try {
+    await props.setForgedCert(app.packageName, enabled)
+  } catch (error) {
+    void showSnackbar({
+      message: error instanceof Error ? error.message : String(error),
+      duration: 6000,
+      withDismissAction: true,
+    })
+  } finally {
+    forgeBusy.value = false
+  }
 }
 
 function openProfile(entry: AppEntry): void {
@@ -687,6 +713,16 @@ defineExpose({ dismissOverlay, hasOverlay })
           :disabled="loading || saving || !applyEnabled"
           :title="translate('app_omk_scope_title', 'OMK app scope')"
           @update:model-value="setApplicationEnabled"
+        />
+      </MiuixCard>
+
+      <MiuixCard class="application-profile__section" press-feedback="none">
+        <MiuixSwitchPreference
+          :model-value="activeForgedCert"
+          :disabled="loading || saving || forgeBusy || !applyEnabled"
+          :title="translate('app_forge_cert_title', 'Forge certificate')"
+          :summary="translate('app_forge_cert_desc', 'Use the forged Keybox certificate chain for this app. It applies only to TEE attestation while the app is in OMK scope.')"
+          @update:model-value="setForgedCertEnabled"
         />
       </MiuixCard>
 

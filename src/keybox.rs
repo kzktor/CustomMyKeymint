@@ -1,4 +1,5 @@
 use std::{
+    cell::Cell,
     collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
@@ -40,6 +41,7 @@ use crate::{
 
 pub const KEYBOX_PATH: &str = root_path!("keybox.xml");
 pub const STRONGBOX_KEYBOX_PATH: &str = root_path!("keybox_strongbox.xml");
+pub const FORGED_KEYBOX_PATH: &str = root_path!("keybox_forged.xml");
 pub const MAX_KEYBOX_XML_BYTES: usize = 64 * 1024;
 pub const GOOGLE_ATTESTATION_STATUS_CACHE_PATH: &str =
     root_path!("data/google_attestation_status.json");
@@ -187,6 +189,7 @@ const BUNDLED_KEYBOX_XML: &str = include_str!("../template/keybox.xml");
 lazy_static::lazy_static! {
     pub static ref KEYBOX: RwLock<KeyBox> = RwLock::new(KeyBox::new());
     static ref STRONGBOX_KEYBOX: RwLock<StrongboxKeybox> = RwLock::new(StrongboxKeybox::Missing);
+    static ref FORGED_KEYBOX: RwLock<Option<KeyBox>> = RwLock::new(None);
     static ref KEYBOX_IO_LOCK: RwLock<()> = RwLock::new(());
     static ref GOOGLE_ATTESTATION_STATUS_IO_LOCK: Mutex<()> = Mutex::new(());
     static ref KEY_BLOCK_RE: Regex =
@@ -212,6 +215,30 @@ lazy_static::lazy_static! {
 static KEYBOX_WATCHER: OnceLock<()> = OnceLock::new();
 static KEYBOX_DB_RETIRE_ALLOWED: AtomicBool = AtomicBool::new(false);
 static KEYBOX_RUNTIME_LOADED: AtomicBool = AtomicBool::new(false);
+
+thread_local! {
+    static FORGED_KEYBOX_SELECTED: Cell<bool> = const { Cell::new(false) };
+}
+
+pub(crate) struct ForgedKeyboxGuard {
+    previous: bool,
+}
+
+impl Drop for ForgedKeyboxGuard {
+    fn drop(&mut self) {
+        FORGED_KEYBOX_SELECTED.with(|selected| selected.set(self.previous));
+    }
+}
+
+pub(crate) fn select_forged_keybox(selected: bool) -> ForgedKeyboxGuard {
+    let previous =
+        FORGED_KEYBOX_SELECTED.with(|current| current.replace(selected));
+    ForgedKeyboxGuard { previous }
+}
+
+fn forged_keybox_selected() -> bool {
+    FORGED_KEYBOX_SELECTED.with(Cell::get)
+}
 
 const RKP_PROVISIONING_OID: x509_der::asn1::ObjectIdentifier =
     x509_der::asn1::ObjectIdentifier::new_unwrap("1.3.6.1.4.1.11129.2.1.30");
@@ -1366,6 +1393,16 @@ pub fn install_keybox_xml(contents: &[u8]) -> Result<()> {
     write_keybox_xml(KEYBOX_PATH, xml)
 }
 
+/// Install the separate keybox used by apps selected in the WebUI for forged
+/// certificate chains. Apps outside that list keep `KEYBOX_PATH`.
+pub fn install_forged_keybox_xml(contents: &[u8]) -> Result<()> {
+    validate_keybox_xml(contents)?;
+    let xml = str::from_utf8(contents).expect("validated forged keybox is UTF-8");
+    let _io_guard = KEYBOX_IO_LOCK.write().unwrap();
+    write_keybox_xml(FORGED_KEYBOX_PATH, xml)?;
+    reload_forged_keybox_locked().map(|_| ())
+}
+
 /// Strict acceptance for a newly issued local RKP artifact. Ordinary Keybox import
 /// keeps its existing compatibility semantics; only the new issuer uses this gate.
 pub(crate) fn validate_issued_rkp_xml(contents: &[u8]) -> Result<()> {
@@ -1572,6 +1609,33 @@ fn load_tee_keybox(path: &str, restore_bundled: bool) -> Result<(KeyBox, bool)> 
     }
 }
 
+fn load_forged_keybox(path: &str) -> Result<Option<KeyBox>> {
+    match fs::read_to_string(path) {
+        Ok(contents) => KeyBox::from_complete_xml(&contents)
+            .map(Some)
+            .with_context(|| format!("failed to parse forged keybox at {path}")),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error).with_context(|| format!("failed to read forged keybox at {path}")),
+    }
+}
+
+fn reload_forged_keybox_locked() -> Result<bool> {
+    let previous = FORGED_KEYBOX
+        .read()
+        .unwrap()
+        .as_ref()
+        .map(KeyBox::identity_digest);
+    let loaded = load_forged_keybox(FORGED_KEYBOX_PATH)?;
+    let loaded_present = loaded.is_some();
+    let changed = previous != loaded.as_ref().map(KeyBox::identity_digest);
+    if changed {
+        *FORGED_KEYBOX.write().unwrap() = loaded;
+        crate::keymaster::keymint_device::clear_initialized_attestation_caches();
+        info!("forged keybox identity updated (present={loaded_present})");
+    }
+    Ok(changed)
+}
+
 fn load_keyboxes(
     tee_path: &str,
     strongbox_path: &Path,
@@ -1628,6 +1692,9 @@ pub fn initialize() -> Result<()> {
     {
         let _io_guard = KEYBOX_IO_LOCK.write().unwrap();
         reload_keyboxes_locked(true).0?;
+        if let Err(error) = reload_forged_keybox_locked() {
+            warn!("failed to load keybox_forged.xml: {error:#}");
+        }
     }
     KEYBOX_WATCHER.get_or_init(|| {
         if let Err(error) = kmr_common::runtime::file_watch::spawn_path_watcher(
@@ -1655,6 +1722,19 @@ pub fn initialize() -> Result<()> {
             },
         ) {
             error!("failed to watch keybox_strongbox.xml: {error:#}");
+        }
+        if let Err(error) = kmr_common::runtime::file_watch::spawn_path_watcher(
+            "omk-forged-keybox-watch",
+            PathBuf::from(FORGED_KEYBOX_PATH),
+            true,
+            |_trigger| {
+                let _io_guard = KEYBOX_IO_LOCK.write().unwrap();
+                if let Err(error) = reload_forged_keybox_locked() {
+                    warn!("failed to reload keybox_forged.xml after change: {error:#}");
+                }
+            },
+        ) {
+            error!("failed to watch keybox_forged.xml: {error:#}");
         }
     });
     Ok(())
@@ -1684,6 +1764,16 @@ fn with_active_keybox<T>(
     security_level: SecurityLevel,
     f: impl FnOnce(&KeyBox) -> T,
 ) -> Result<T, Error> {
+    // The forged keybox applies to TEE attestation only. StrongBox keeps its
+    // dedicated keybox (or the normal TEE fallback) unchanged.
+    if security_level == SecurityLevel::TRUSTED_ENVIRONMENT && forged_keybox_selected() {
+        let forged = FORGED_KEYBOX
+            .read()
+            .map_err(|_| kmr_common::km_err!(UnknownError, "failed to lock forged keybox"))?;
+        if let Some(keybox) = forged.as_ref() {
+            return Ok(f(keybox));
+        }
+    }
     if security_level == SecurityLevel::STRONGBOX {
         let strongbox = STRONGBOX_KEYBOX
             .read()

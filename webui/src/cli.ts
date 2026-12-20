@@ -153,6 +153,19 @@ function parseAppPatchProfiles(output: string): AppPatchProfiles {
   return profiles
 }
 
+function parseForgedCertApps(output: string): string[] {
+  const parsed = parseCanonicalJson(output, 'forged-certificate apps')
+  if (!isRecord(parsed) || !hasOnlyKeys(parsed, ['forged_cert_apps'])
+      || !Array.isArray(parsed.forged_cert_apps)
+      || !parsed.forged_cert_apps.every((value: unknown) => {
+        const selector = parseScoopTarget(value)
+        return selector !== null && selector.kind !== 'uid'
+      })) {
+    throw new Error('OMK returned an invalid forged-certificate app list')
+  }
+  return [...new Set(parsed.forged_cert_apps as string[])]
+}
+
 export type ServiceDiagnosticStatus = 'running' | 'stopped' | 'configured' | 'disabled' | 'unknown' | 'available' | 'unavailable' | 'error'
 
 export interface ServiceDiagnostic {
@@ -784,6 +797,42 @@ export class Cli {
     if (JSON.stringify(profiles[selector.target]) !== JSON.stringify(effective)) {
       throw new Error('App patch-level configuration read-back did not match the saved values')
     }
+  }
+
+  async getForgedCertApps(): Promise<string[]> {
+    const { keymint } = await this.#getHelperPaths()
+    const output = await this.#run(keymint, ['--webui-get-forged-cert-apps'], MAX_APP_PATCH_LEVELS_JSON_BYTES)
+    return parseForgedCertApps(output)
+  }
+
+  async setForgedCertApp(target: string, enabled: boolean): Promise<void> {
+    const selector = parseScoopTarget(target)
+    if (!selector || selector.kind === 'uid') {
+      throw new Error('Invalid forged-certificate target')
+    }
+    const payload = encodeBase64Utf8(JSON.stringify({ target: selector.target, enabled }))
+    const { keymint } = await this.#getHelperPaths()
+    const output = await this.#run(keymint, ['--webui-set-forged-cert-app-base64', payload], 256)
+    if (output !== 'forged_cert_app_saved') {
+      throw new Error('OMK returned an unexpected forged-certificate save result')
+    }
+    if ((await this.getForgedCertApps()).includes(selector.target) !== enabled) {
+      throw new Error('Forged-certificate configuration read-back did not match the saved value')
+    }
+  }
+
+  async installForgedKeybox(contents: Uint8Array): Promise<void> {
+    if (contents.byteLength > MAX_KEYBOX_XML_BYTES) {
+      throw new Error(`forged keybox.xml exceeds the ${MAX_KEYBOX_XML_BYTES} byte limit`)
+    }
+
+    const payload = encodeBase64Bytes(contents)
+    const chunks: string[] = []
+    for (let offset = 0; offset < payload.length; offset += KEYBOX_BASE64_CHUNK_BYTES) {
+      chunks.push(payload.slice(offset, offset + KEYBOX_BASE64_CHUNK_BYTES))
+    }
+    const { keymint } = await this.#getHelperPaths()
+    await this.#run(keymint, ['--webui-install-forged-keybox', ...chunks])
   }
 
   async getScoop(): Promise<string[]> {

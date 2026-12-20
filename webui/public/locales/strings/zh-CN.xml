@@ -358,4 +358,11 @@
     <string name="soter_cpu_invalid">CPU-ID 必须为 32 或 36 位十六进制字符。</string>
     <string name="soter_local_empty">请先在工具 → SOTER 本地身份中添加随机身份。</string>
     <string name="soter_local_inactive">SOTER 总开关未启用，请在工具中开启后生效。</string>
+    <string name="menu_replace_forged_keybox">更换伪造Keybox</string>
+    <string name="tools_forged_keybox_desc">选择伪造 Keybox.xml，用于已在应用详情中开启伪造证书的应用。</string>
+    <string name="replace_forged_keybox_title">更换伪造 Keybox</string>
+    <string name="prompt_forged_keybox_replaced">伪造 Keybox 已更换，将自动加载。</string>
+    <string name="prompt_forged_keybox_replace_error">更换伪造 Keybox 失败：%s</string>
+    <string name="app_forge_cert_title">伪造证书</string>
+    <string name="app_forge_cert_desc">为此应用使用伪造的 Keybox 证书链；仅对 TEE 证明生效，且应用需在 OMK 范围内。</string>
 </resources>

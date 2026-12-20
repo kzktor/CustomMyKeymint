@@ -358,4 +358,11 @@
     <string name="soter_cpu_invalid">CPU-ID must be 32 or 36 hexadecimal characters.</string>
     <string name="soter_local_empty">Add a local identity from Tools > Local SOTER identities first.</string>
     <string name="soter_local_inactive">SOTER is disabled. Enable it in Tools for this assignment to take effect.</string>
+    <string name="menu_replace_forged_keybox">Change forged Keybox</string>
+    <string name="tools_forged_keybox_desc">Choose a forged Keybox.xml for apps with the forge-certificate switch enabled.</string>
+    <string name="replace_forged_keybox_title">Change forged Keybox</string>
+    <string name="prompt_forged_keybox_replaced">Forged Keybox replaced and will be loaded automatically.</string>
+    <string name="prompt_forged_keybox_replace_error">Forged Keybox replacement failed: %s</string>
+    <string name="app_forge_cert_title">Forge certificate</string>
+    <string name="app_forge_cert_desc">Use the forged Keybox certificate chain for this app. It applies only to TEE attestation and requires OMK scope.</string>
 </resources>

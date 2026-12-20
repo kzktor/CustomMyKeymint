@@ -136,6 +136,33 @@ selected at begin, including after a configuration reload; new requests use
 the new configuration. Changing a profile follows the normal OMK keyblob
 validation and upgrade rules for existing keys.
 
+## Per-app forged Keybox
+
+Apps listed in `config.toml` under `[forged_cert]` use the optional
+`/data/misc/keystore/omk/keybox_forged.xml` for TEE attestation. Every other
+app keeps the main `keybox.xml`.
+
+```toml
+[forged_cert]
+# Bare package names apply to every Android user; package@user_id applies to
+# one user. The app must also be in OMK's `scoop` scope.
+apps = ["com.example.app"]
+```
+
+A bare package target matches every user; `package@user_id` matches that user.
+The current caller's packages select the forged keybox without consulting a
+key, alias, or keyblob's origin. The switch applies only to TEE attestation;
+StrongBox keeps its dedicated keybox when present. When `keybox_forged.xml` is
+absent or invalid, selected apps fall back to the normal active keybox and the
+failure is logged. The forged file is watched like the main keybox: install or
+replace it with the WebUI Tools action **Change forged Keybox** or with an
+atomic `keystore:keystore` `0600` file replacement.
+
+In the WebUI **Apps** tab, open an app's detail page and use the **Forge
+certificate** switch. The setting is persisted under `[forged_cert] apps` and
+applies to new requests; restart the app to rebuild an existing attestation
+chain. The selected app must also have **OMK app scope** enabled.
+
 ## Embedded WebUI
 
 The module includes a WebUI for selecting packages in `scoop`, installing a
@@ -606,6 +633,10 @@ overrideTelephonyProperties = false
 meid = ""
 imei = ""
 imei2 = ""
+
+[forged_cert]
+# Optional per-app forged Keybox selection. The app must also be in scoop.
+# apps = ["com.example.app"]
 ```
 
 ### Top-level field
@@ -1080,8 +1111,10 @@ empty value is valid. Its absence does not invalidate an available IMEI.
 
 ### Independent StrongBox keybox
 
-TEE uses `/data/misc/keystore/omk/keybox.xml`. StrongBox can use the optional
-`/data/misc/keystore/omk/keybox_strongbox.xml` instead. The optional file must
+TEE uses `/data/misc/keystore/omk/keybox.xml`, except that apps selected under
+`[forged_cert]` use `/data/misc/keystore/omk/keybox_forged.xml` when present.
+StrongBox can use the optional `/data/misc/keystore/omk/keybox_strongbox.xml`
+instead. The optional file must
 contain a valid StrongBox attestation-signing private key and its matching
 certificate chain, with at least one complete RSA or EC entry. A certificate
 chain alone is insufficient; renaming a TEE file does not change its issuer.

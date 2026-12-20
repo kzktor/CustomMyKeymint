@@ -174,7 +174,9 @@ impl KeystoreSecurityLevel {
             return Ok(self.keymint.clone());
         }
         let snapshot = crate::config::config().read().unwrap().clone();
-        if snapshot.app_patch_levels.is_empty() {
+        let have_patch_profiles = !snapshot.app_patch_levels.is_empty();
+        let have_forged_apps = !snapshot.forged_cert.is_empty();
+        if !have_patch_profiles && !have_forged_apps {
             return Ok(self.keymint.clone());
         }
         let packages = if kmr_common::consts::is_isolated_uid(uid) {
@@ -184,7 +186,14 @@ impl KeystoreSecurityLevel {
         } else {
             plat_utils::package_names_for_uid(uid)?
         };
-        Ok(self.keymint.with_patchlevels(snapshot.app_patch_profile(uid, &packages)?))
+        let mut keymint = self.keymint.clone();
+        if have_patch_profiles {
+            keymint = keymint.with_patchlevels(snapshot.app_patch_profile(uid, &packages)?);
+        }
+        if have_forged_apps {
+            keymint = keymint.with_forged_keybox(snapshot.uses_forged_cert(uid, &packages));
+        }
+        Ok(keymint)
     }
 
     fn new(security_level: SecurityLevel, id_rotation_state: IdRotationState) -> Result<Self> {
@@ -477,6 +486,7 @@ impl KeystoreSecurityLevel {
             .context(ks_err!())?;
 
         let keymint = self.keymint_for_caller(ctx)?;
+        let _forged_keybox = keymint.forged_keybox_guard();
 
         let km_blob = SUPER_KEY
             .read()
@@ -882,6 +892,7 @@ impl KeystoreSecurityLevel {
             .context(ks_err!("Trying to get aaid."))?;
 
         let keymint = self.keymint_for_caller(ctx)?;
+        let _forged_keybox = keymint.forged_keybox_guard();
         let keybox_attestation_allowed = attestation_key_info.is_none();
         // Keep the signing keybox active until its identity is recorded with the new key.
         let _keybox_identity = (keybox_attestation_allowed
@@ -1010,6 +1021,7 @@ impl KeystoreSecurityLevel {
             && params.iter().any(|p| p.tag == Tag::ATTESTATION_CHALLENGE))
         .then(crate::keybox::lock_attestation_identity);
         let km_dev = self.keymint_for_caller(ctx)?;
+        let _forged_keybox = km_dev.forged_keybox_guard();
         let creation_result = map_km_error({
             let _wp =
                 self.watch("KeystoreSecurityLevel::import_key: calling IKeyMintDevice::importKey.");
@@ -1124,6 +1136,7 @@ impl KeystoreSecurityLevel {
 
         let masking_key = masking_key.unwrap_or(ZERO_BLOB_32);
         let keymint = self.keymint_for_caller(ctx)?;
+        let _forged_keybox = keymint.forged_keybox_guard();
 
         let rollback = KeyBlobRollback::new(|blob| keymint.delete_Key(blob));
         let result = self
@@ -1250,6 +1263,7 @@ impl KeystoreSecurityLevel {
             .context(ks_err!("Check permission"))?;
 
         let km_dev = self.keymint_for_caller(ctx)?;
+        let _forged_keybox = km_dev.forged_keybox_guard();
         let res = {
             let _wp = self.watch(concat!(
                 "IKeystoreSecurityLevel::convert_storage_key_to_ephemeral: ",
