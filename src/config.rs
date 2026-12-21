@@ -1,5 +1,5 @@
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs, io,
     path::{Path, PathBuf},
     sync::{Mutex, OnceLock, RwLock},
@@ -400,6 +400,7 @@ fn parse_config_file(contents: &str, allow_migration: bool) -> Result<ParsedConf
     validate_main_config(&config_file.main)?;
     validate_trust_config(&config_file.trust)?;
     validate_app_patch_levels(&config_file.app_patch_levels)?;
+    validate_forged_cert_config(&config_file.forged_cert)?;
     Ok(ParsedConfigFile { config_file, table, migrated })
 }
 
@@ -660,6 +661,7 @@ pub struct Config {
     pub trust: ResolvedTrust,
     pub device: DeviceProperty,
     pub app_patch_levels: BTreeMap<String, AppPatchLevels>,
+    pub forged_cert: ForgedCertConfig,
     trust_intent: RawTrustConfig,
 }
 
@@ -671,6 +673,7 @@ impl Config {
             trust: resolved_trust,
             device: config_file.device.clone(),
             app_patch_levels: config_file.app_patch_levels.clone(),
+            forged_cert: config_file.forged_cert.clone(),
             trust_intent: config_file.trust.clone(),
         }
     }
@@ -685,6 +688,8 @@ pub struct ConfigFile {
     pub device: DeviceProperty,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub app_patch_levels: BTreeMap<String, AppPatchLevels>,
+    #[serde(default, skip_serializing_if = "ForgedCertConfig::is_empty")]
+    pub forged_cert: ForgedCertConfig,
 }
 
 impl Default for ConfigFile {
@@ -696,6 +701,7 @@ impl Default for ConfigFile {
             trust: RawTrustConfig::default(),
             device: DeviceProperty::default(),
             app_patch_levels: BTreeMap::new(),
+            forged_cert: ForgedCertConfig::default(),
         }
     }
 }
@@ -709,6 +715,22 @@ pub struct AppPatchLevels {
     pub vendor_patchlevel: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub boot_patchlevel: Option<String>,
+}
+
+/// Per-app selection for the forged Keybox. Selected apps use
+/// `keybox_forged.xml` for TEE attestation; every other app keeps the normal
+/// active keybox.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub struct ForgedCertConfig {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub apps: Vec<String>,
+}
+
+impl ForgedCertConfig {
+    pub fn is_empty(&self) -> bool {
+        self.apps.is_empty()
+    }
 }
 
 fn app_patch_target(target: &str) -> Option<(&str, Option<u32>)> {
@@ -760,6 +782,19 @@ fn validate_app_patch_levels(profiles: &BTreeMap<String, AppPatchLevels>) -> Res
     Ok(())
 }
 
+fn validate_forged_cert_config(config: &ForgedCertConfig) -> Result<()> {
+    let mut seen = BTreeSet::new();
+    for target in &config.apps {
+        if app_patch_target(target).is_none() {
+            bail!("invalid forged-cert target {target:?}; expected package or package@user_id");
+        }
+        if !seen.insert(target.as_str()) {
+            bail!("duplicate forged-cert target {target:?}");
+        }
+    }
+    Ok(())
+}
+
 impl AppPatchLevels {
     fn effective(&self, global: kmr_ta::RequestPatchLevels) -> Result<kmr_ta::RequestPatchLevels> {
         use crate::keymaster::keymint_device::{
@@ -789,6 +824,17 @@ impl AppPatchLevels {
 }
 
 impl Config {
+    pub fn uses_forged_cert(&self, uid: u32, packages: &[String]) -> bool {
+        if self.forged_cert.apps.is_empty() {
+            return false;
+        }
+        let user = uid / kmr_common::consts::AID_USER_OFFSET;
+        packages.iter().any(|package| {
+            let user_target = format!("{package}@{user}");
+            self.forged_cert.apps.iter().any(|target| target == package || target == &user_target)
+        })
+    }
+
     pub fn app_patch_profile(
         &self,
         uid: u32,
@@ -830,6 +876,74 @@ pub fn app_patch_levels_json() -> Result<String> {
     let config_file = load_config_file()?;
     serde_json::to_string(&serde_json::json!({ "app_patch_levels": config_file.app_patch_levels }))
         .context("failed to encode app patch-level profiles")
+}
+
+pub fn forged_cert_apps_json() -> Result<String> {
+    let config_file = load_config_file()?;
+    serde_json::to_string(&serde_json::json!({ "forged_cert_apps": config_file.forged_cert.apps }))
+        .context("failed to encode forged-certificate apps")
+}
+
+pub fn save_forged_cert_app_base64(payload: &str) -> Result<()> {
+    if unsafe { libc::geteuid() } != 0 {
+        bail!("saving forged-certificate apps requires root");
+    }
+    save_forged_cert_app_base64_to_path(Path::new(CONFIG_PATH), payload)
+}
+
+fn save_forged_cert_app_base64_to_path(path: &Path, payload: &str) -> Result<()> {
+    use base64::Engine;
+    if payload.len() > 1024 {
+        bail!("forged-certificate payload is too large");
+    }
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Update {
+        target: String,
+        enabled: bool,
+    }
+    let decoded = base64::engine::general_purpose::STANDARD
+        .decode(payload)
+        .context("invalid forged-certificate base64")?;
+    let update: Update =
+        serde_json::from_slice(&decoded).context("invalid forged-certificate JSON")?;
+    if app_patch_target(&update.target).is_none() {
+        bail!(
+            "invalid forged-cert target {:?}; expected package or package@user_id",
+            update.target
+        );
+    }
+
+    let _write_guard =
+        CONFIG_FILE_WRITE_LOCK.lock().map_err(|_| anyhow!("config file write lock poisoned"))?;
+    let existing = fs::read_to_string(path).context("failed to read config.toml")?;
+    let mut parsed = parse_config_file(&existing, false)?;
+    let mut apps: BTreeSet<String> = parsed.config_file.forged_cert.apps.into_iter().collect();
+    if update.enabled {
+        apps.insert(update.target);
+    } else {
+        apps.remove(&update.target);
+    }
+    let apps: Vec<String> = apps.into_iter().collect();
+    validate_forged_cert_config(&ForgedCertConfig { apps: apps.clone() })?;
+
+    if apps.is_empty() {
+        parsed.table.remove("forged_cert");
+    } else {
+        let table = parsed
+            .table
+            .entry("forged_cert")
+            .or_insert_with(|| toml::Value::Table(toml::Table::new()))
+            .as_table_mut()
+            .ok_or_else(|| anyhow!("invalid forged_cert table"))?;
+        table.insert(
+            "apps".to_string(),
+            toml::Value::Array(apps.into_iter().map(toml::Value::String).collect()),
+        );
+    }
+    let contents = toml::to_string_pretty(&parsed.table)?;
+    parse_config_file(&contents, false)?;
+    persist_config_contents_unlocked(path, &contents)
 }
 
 pub fn strongbox_feature_mask_state_json() -> Result<String> {

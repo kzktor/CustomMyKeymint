@@ -545,6 +545,7 @@ pub struct KeyMintWrapper {
     security_level: SecurityLevel,
     inner: &'static KeyMintWrapperInner,
     request_patchlevels: Option<kmr_ta::RequestPatchLevels>,
+    request_forged_keybox: bool,
 }
 
 struct KeyMintWrapperInner {
@@ -1026,6 +1027,7 @@ impl KeyMintWrapper {
             security_level,
             inner: shared_keymint_wrapper_inner(security_level)?,
             request_patchlevels: None,
+            request_forged_keybox: false,
         })
     }
 
@@ -1034,7 +1036,21 @@ impl KeyMintWrapper {
             security_level: self.security_level,
             inner: self.inner,
             request_patchlevels: patchlevels,
+            request_forged_keybox: self.request_forged_keybox,
         }
+    }
+
+    pub fn with_forged_keybox(&self, enabled: bool) -> Self {
+        Self {
+            security_level: self.security_level,
+            inner: self.inner,
+            request_patchlevels: self.request_patchlevels,
+            request_forged_keybox: enabled,
+        }
+    }
+
+    pub(crate) fn forged_keybox_guard(&self) -> crate::keybox::ForgedKeyboxGuard {
+        crate::keybox::select_forged_keybox(self.request_forged_keybox)
     }
 
     pub fn clear_attestation_cache(&self) {
@@ -1529,6 +1545,7 @@ pub fn clear_initialized_attestation_caches() {
             security_level: SecurityLevel::TRUSTED_ENVIRONMENT,
             inner: wrapper,
             request_patchlevels: None,
+            request_forged_keybox: false,
         };
         keymint.clear_attestation_cache();
     }
@@ -1538,6 +1555,7 @@ pub fn clear_initialized_attestation_caches() {
             security_level: SecurityLevel::STRONGBOX,
             inner: wrapper,
             request_patchlevels: None,
+            request_forged_keybox: false,
         };
         keymint.clear_attestation_cache();
     }
@@ -1804,6 +1822,7 @@ pub(crate) mod tests {
                 keymint: Mutex::new(ta),
             })),
             request_patchlevels: None,
+            request_forged_keybox: false,
         }
     }
 

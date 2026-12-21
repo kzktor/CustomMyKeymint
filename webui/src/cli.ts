@@ -38,6 +38,7 @@ export interface PifDevice {
 
 export interface EnabledPifFingerprintState {
   enabled: true
+  manufacturer: string
   model: string
   product: string
   fingerprint: string
@@ -151,6 +152,19 @@ function parseAppPatchProfiles(output: string): AppPatchProfiles {
     profiles[selector.target] = profile
   }
   return profiles
+}
+
+function parseForgedCertApps(output: string): string[] {
+  const parsed = parseCanonicalJson(output, 'forged-certificate apps')
+  if (!isRecord(parsed) || !hasOnlyKeys(parsed, ['forged_cert_apps'])
+      || !Array.isArray(parsed.forged_cert_apps)
+      || !parsed.forged_cert_apps.every((value: unknown) => {
+        const selector = parseScoopTarget(value)
+        return selector !== null && selector.kind !== 'uid'
+      })) {
+    throw new Error('OMK returned an invalid forged-certificate app list')
+  }
+  return [...new Set(parsed.forged_cert_apps as string[])]
 }
 
 export type ServiceDiagnosticStatus = 'running' | 'stopped' | 'configured' | 'disabled' | 'unknown' | 'available' | 'unavailable' | 'error'
@@ -319,9 +333,10 @@ function parsePifState(output: string): PifFingerprintState {
     return { enabled: false }
   }
   if (!hasOnlyKeys(parsed, [
-        'enabled', 'model', 'product', 'fingerprint', 'security_patch',
+        'enabled', 'manufacturer', 'model', 'product', 'fingerprint', 'security_patch',
         'device_initial_sdk_int', 'spoof_build', 'spoof_props', 'spoof_vending_build',
       ])
+      || !isSafeText(parsed.manufacturer, MAX_PIF_MODEL_LENGTH)
       || !isSafeText(parsed.model, MAX_PIF_MODEL_LENGTH)
       || !isPifProduct(parsed.product)
       || !isSafeText(parsed.fingerprint, MAX_PIF_FINGERPRINT_LENGTH)
@@ -338,6 +353,7 @@ function parsePifState(output: string): PifFingerprintState {
   }
   return {
     enabled: true,
+    manufacturer: parsed.manufacturer,
     model: parsed.model,
     product: parsed.product,
     fingerprint: parsed.fingerprint,
@@ -786,6 +802,59 @@ export class Cli {
     }
   }
 
+  async getForgedCertApps(): Promise<string[]> {
+    const { keymint } = await this.#getHelperPaths()
+    const output = await this.#run(keymint, ['--webui-get-forged-cert-apps'], MAX_APP_PATCH_LEVELS_JSON_BYTES)
+    return parseForgedCertApps(output)
+  }
+
+  async setForgedCertApp(target: string, enabled: boolean): Promise<void> {
+    const selector = parseScoopTarget(target)
+    if (!selector || selector.kind === 'uid') {
+      throw new Error('Invalid forged-certificate target')
+    }
+    const payload = encodeBase64Utf8(JSON.stringify({ target: selector.target, enabled }))
+    const { keymint } = await this.#getHelperPaths()
+    const output = await this.#run(keymint, ['--webui-set-forged-cert-app-base64', payload], 256)
+    if (output !== 'forged_cert_app_saved') {
+      throw new Error('OMK returned an unexpected forged-certificate save result')
+    }
+    if ((await this.getForgedCertApps()).includes(selector.target) !== enabled) {
+      throw new Error('Forged-certificate configuration read-back did not match the saved value')
+    }
+  }
+
+  async installForgedKeybox(contents: Uint8Array): Promise<void> {
+    if (contents.byteLength > MAX_KEYBOX_XML_BYTES) {
+      throw new Error(`forged keybox.xml exceeds the ${MAX_KEYBOX_XML_BYTES} byte limit`)
+    }
+
+    const payload = encodeBase64Bytes(contents)
+    const chunks: string[] = []
+    for (let offset = 0; offset < payload.length; offset += KEYBOX_BASE64_CHUNK_BYTES) {
+      chunks.push(payload.slice(offset, offset + KEYBOX_BASE64_CHUNK_BYTES))
+    }
+    const { keymint } = await this.#getHelperPaths()
+    await this.#run(keymint, ['--webui-install-forged-keybox', ...chunks])
+  }
+
+  async generateForgedKeybox(): Promise<void> {
+    const { keymint } = await this.#getHelperPaths()
+    const output = await this.#run(keymint, ['--webui-generate-forged-keybox'], 4096)
+    const result = parseCanonicalJson(output, 'forged Keybox generation result')
+    if (!isRecord(result)
+        || !hasOnlyKeys(result, ['manufacturer', 'fingerprint', 'vb_hash', 'security_patch', 'device_type', 'certificates', 'valid_days'])
+        || typeof result.manufacturer !== 'string'
+        || typeof result.fingerprint !== 'string'
+        || typeof result.vb_hash !== 'string'
+        || typeof result.security_patch !== 'number'
+        || typeof result.device_type !== 'string'
+        || result.certificates !== 4
+        || typeof result.valid_days !== 'number') {
+      throw new Error('OMK returned an invalid forged Keybox generation result')
+    }
+  }
+
   async getScoop(): Promise<string[]> {
     const output = await this.#runInject(['--webui-get-scoop'])
     let parsed: unknown
@@ -960,6 +1029,35 @@ export class Cli {
       MAX_PIF_STATE_BYTES,
     )
     return parsePifState(output)
+  }
+
+  async generateLocalPif(): Promise<string> {
+    const { keymint } = await this.#getHelperPaths()
+    const output = await this.#run(
+      keymint,
+      ['--webui-generate-local-pif'],
+      4096,
+    )
+    const parsed = parseCanonicalJson(output, 'local PIF generation result')
+    if (!isRecord(parsed)
+        || !hasOnlyKeys(parsed, [
+          'path', 'fingerprint', 'manufacturer', 'model', 'security_patch',
+          'device_initial_sdk_int',
+        ])
+        || typeof parsed.path !== 'string'
+        || !parsed.path.startsWith('/sdcard/Download/')
+        || !isSafeText(parsed.fingerprint, MAX_PIF_FINGERPRINT_LENGTH)
+        || !isSafeText(parsed.manufacturer, MAX_PIF_MODEL_LENGTH)
+        || !isSafeText(parsed.model, MAX_PIF_MODEL_LENGTH)
+        || !isSafeText(parsed.security_patch, 10)
+        || !isSecurityPatchDate(parsed.security_patch)
+        || !(parsed.device_initial_sdk_int === null
+          || (typeof parsed.device_initial_sdk_int === 'number'
+            && Number.isInteger(parsed.device_initial_sdk_int)
+            && parsed.device_initial_sdk_int > 0))) {
+      throw new Error('OMK returned an invalid local PIF generation result')
+    }
+    return parsed.path
   }
 
   async listPifDevices(): Promise<PifDevice[]> {

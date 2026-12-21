@@ -52,6 +52,7 @@ let targetsSavePromise: Promise<boolean> | null = null
 let targetsSaveRequested = false
 const targetsRefreshing = ref(false)
 const applicationProfileOpen = ref(false)
+const forgedCertApps = ref<string[]>([])
 const snapshot = shallowRef<AppListSnapshot>(appList.getSnapshot())
 const moduleStatus = ref<ModuleStatus>('loading')
 const keyboxStatus = ref<KeyboxStatus>('loading')
@@ -89,8 +90,10 @@ const pifOpen = ref(false)
 const soterLocalOpen = ref(false)
 const soterLocalDialog = ref<InstanceType<typeof SoterIdentityDialog> | null>(null)
 const keyboxOpen = ref(false)
+const keyboxTarget = ref<'normal' | 'forged'>('normal')
 const selectedKeybox = ref<{ name: string, contents: Uint8Array } | null>(null)
 const keyboxBusy = ref(false)
+const forgedKeyboxBusy = ref(false)
 const applicationsView = ref<InstanceType<typeof ApplicationsView> | null>(null)
 const settingsView = ref<InstanceType<typeof SettingsView> | null>(null)
 const toolsView = ref<InstanceType<typeof ToolsView> | null>(null)
@@ -332,6 +335,21 @@ function handleEscape(): void {
   if (history.size > 0) history.back()
 }
 
+async function refreshForgedCertApps(): Promise<void> {
+  if (isDev()) return
+  try {
+    forgedCertApps.value = await cli.getForgedCertApps()
+  } catch (error) {
+    console.error('Unable to load forged-certificate apps:', error)
+  }
+}
+
+async function setForgedCert(target: string, enabled: boolean): Promise<void> {
+  if (isDev()) return
+  await cli.setForgedCertApp(target, enabled)
+  forgedCertApps.value = await cli.getForgedCertApps()
+}
+
 async function reloadApps(): Promise<void> {
   if (targetsLoading.value || targetsSaving.value) return
   targetsRefreshing.value = appList.getEntries().length > 0
@@ -341,6 +359,7 @@ async function reloadApps(): Promise<void> {
     await afterPaint()
     await config.refresh()
     await appList.fetch()
+    await refreshForgedCertApps()
     snapshot.value = appList.getSnapshot()
     moduleStatus.value = config.isWritable ? 'ready' : 'error'
   } catch (error) {
@@ -383,6 +402,16 @@ function saveTargets(): Promise<boolean> {
   return targetsSavePromise
 }
 
+function formatSpoofedDevice(manufacturer: string, model: string): string {
+  const maker = manufacturer.trim()
+  const name = model.trim()
+  if (!maker) return name
+  const lowerName = name.toLowerCase()
+  const lowerMaker = maker.toLowerCase()
+  if (lowerName === lowerMaker || lowerName.startsWith(`${lowerMaker} `)) return name
+  return `${maker} ${name}`
+}
+
 async function refreshIdentity(force = false): Promise<void> {
   // The refresh path always queries the current backend state; keep the
   // parameter for callers that request an explicit refresh after a mutation.
@@ -422,7 +451,7 @@ async function refreshIdentity(force = false): Promise<void> {
     else teeStatus.value = 'error'
     if (pif.status === 'fulfilled') {
       spoofedDevice.value = pif.value.enabled
-        ? (/^google\s/i.test(pif.value.model) ? pif.value.model : `Google ${pif.value.model}`)
+        ? formatSpoofedDevice(pif.value.manufacturer, pif.value.model)
         : null
     }
     // The revocation check is a network round trip, so it must not gate the
@@ -492,10 +521,11 @@ async function refreshDiagnostics(): Promise<void> {
   }
 }
 
-async function chooseKeybox(): Promise<void> {
+async function chooseKeybox(target: 'normal' | 'forged' = 'normal'): Promise<void> {
   try {
     const selected = await fileSelector.getSystemFileContent('xml')
     if (selected) {
+      keyboxTarget.value = target
       selectedKeybox.value = selected
       keyboxOpen.value = true
     }
@@ -507,18 +537,36 @@ async function chooseKeybox(): Promise<void> {
 async function installKeybox(): Promise<void> {
   const selected = selectedKeybox.value
   if (!selected || keyboxBusy.value) return
+  const forged = keyboxTarget.value === 'forged'
   keyboxBusy.value = true
   try {
     await afterPaint()
-    if (!isDev()) await cli.installKeybox(selected.contents)
-    notify(i18n.t('prompt_keybox_replaced'))
+    if (!isDev()) {
+      if (forged) await cli.installForgedKeybox(selected.contents)
+      else await cli.installKeybox(selected.contents)
+    }
+    notify(i18n.t(forged ? 'prompt_forged_keybox_replaced' : 'prompt_keybox_replaced'))
     keyboxOpen.value = false
     selectedKeybox.value = null
-    await Promise.all([refreshIdentity(true), refreshDiagnostics()])
+    if (!forged) await Promise.all([refreshIdentity(true), refreshDiagnostics()])
   } catch (error) {
-    notify(i18n.t('prompt_keybox_replace_error', error instanceof Error ? error.message : String(error)), true)
+    notify(i18n.t(forged ? 'prompt_forged_keybox_replace_error' : 'prompt_keybox_replace_error', error instanceof Error ? error.message : String(error)), true)
   } finally {
     keyboxBusy.value = false
+  }
+}
+
+async function generateForgedKeybox(): Promise<void> {
+  if (forgedKeyboxBusy.value) return
+  forgedKeyboxBusy.value = true
+  try {
+    await afterPaint()
+    if (!isDev()) await cli.generateForgedKeybox()
+    notify(i18n.t('prompt_forged_keybox_generated'))
+  } catch (error) {
+    notify(i18n.t('prompt_forged_keybox_generate_error', error instanceof Error ? error.message : String(error)), true)
+  } finally {
+    forgedKeyboxBusy.value = false
   }
 }
 
@@ -720,7 +768,9 @@ function formatRkpCreatedAt(timestamp: number): string {
 
 function onTool(event: ToolEvent): void {
   switch (event) {
-    case 'installKeybox': void chooseKeybox(); break
+    case 'installKeybox': void chooseKeybox('normal'); break
+    case 'installForgedKeybox': void chooseKeybox('forged'); break
+    case 'generateForgedKeybox': void generateForgedKeybox(); break
     case 'syncSecurityPatch': void syncPatch(false); break
     case 'restoreSecurityPatch': void syncPatch(true); break
     case 'spoofPif': pifOpen.value = true; break
@@ -784,7 +834,7 @@ onMounted(async () => {
   })
   // Enumerate installed packages only when the Applications tab opens. Avoid
   // calling the synchronous Android package bridge during home startup.
-  await Promise.all([refreshIdentity(), refreshDiagnostics()])
+  await Promise.all([refreshIdentity(), refreshDiagnostics(), refreshForgedCertApps()])
 })
 
 onBeforeUnmount(() => {
@@ -950,10 +1000,13 @@ watch(rkpRemoveConfirmOpen, open => {
           :maintenance-busy="maintenanceBusy"
           ref="toolsView"
           :rkp-issuance-busy="rkpIssuanceBusy"
+          :forged-keybox-busy="forgedKeyboxBusy"
           :security-patch="securityPatch"
           @overlay-open="onToolsOverlayOpen"
           @overlay-close="onToolsOverlayClose"
           @install-keybox="onTool('installKeybox')"
+          @install-forged-keybox="onTool('installForgedKeybox')"
+          @generate-forged-keybox="onTool('generateForgedKeybox')"
           @sync-security-patch="onTool('syncSecurityPatch')"
           @restore-security-patch="onTool('restoreSecurityPatch')"
           @apply-security-patch="applyPatchDate"
@@ -978,6 +1031,8 @@ watch(rkpRemoveConfirmOpen, open => {
           :active="pageIndex === 2"
           :save-selection="saveTargets"
           :refresh="reloadApps"
+          :forged-cert-apps="forgedCertApps"
+          :set-forged-cert="setForgedCert"
           @overlay-open="onApplicationsOverlayOpen"
           @overlay-close="onApplicationsOverlayClose"
           @profile-change="applicationProfileOpen = $event"
@@ -1018,7 +1073,7 @@ watch(rkpRemoveConfirmOpen, open => {
 
     <MiuixDialog
       v-model="keyboxOpen"
-      :title="i18n.t('replace_keybox_title')"
+      :title="i18n.t(keyboxTarget === 'forged' ? 'replace_forged_keybox_title' : 'replace_keybox_title')"
       :close-on-click-modal="!keyboxBusy"
     >
       <template #default="{ close }">

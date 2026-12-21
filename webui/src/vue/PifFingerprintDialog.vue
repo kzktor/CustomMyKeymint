@@ -27,6 +27,7 @@ const previewDevices = [
 ]
 let previewState: PifFingerprintState = {
   enabled: true,
+  manufacturer: 'Google',
   model: 'Pixel 7',
   product: 'panther_beta',
   fingerprint: 'google/panther_beta/panther:CANARY/ZP11.261120.006/17159518:user/release-keys',
@@ -66,6 +67,7 @@ const importInput = ref<HTMLInputElement | null>(null)
 let loadGeneration = 0
 let catalogRequested = false
 const busy = ref(false)
+const localPifBusy = ref(false)
 
 function tr(key: string, fallback: string, ...args: unknown[]): string {
   const value = i18n.t(key, ...args)
@@ -265,6 +267,27 @@ async function importPifFile(event: Event): Promise<void> {
   }
 }
 
+async function generateLocalPif(): Promise<void> {
+  if (localPifBusy.value) return
+  if (preview) {
+    emit('notify', tr('pif_preview_generate_unavailable', 'Local pif.json generation is available on the device only.'), true)
+    return
+  }
+  localPifBusy.value = true
+  try {
+    await afterPaint()
+    const path = await props.cli.generateLocalPif()
+    emit('notify', tr('prompt_local_pif_generated', 'Generated and applied local pif.json: %s', path))
+    emit('changed')
+    emit('update:modelValue', false)
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error)
+    emit('notify', tr('prompt_local_pif_generate_error', 'Unable to generate local pif.json: %s', detail), true)
+  } finally {
+    localPifBusy.value = false
+  }
+}
+
 function requestClose(): boolean {
   if (busy.value) return false
   emit('update:modelValue', false)
@@ -323,6 +346,7 @@ async function apply(): Promise<void> {
       const sample = previewDevices.find(item => item.product === device?.product)
       previewState = sample ? {
         enabled: true,
+        manufacturer: 'Google',
         model: sample.model,
         product: sample.product,
         fingerprint: `google/${sample.product}/${sample.product.replace(/_beta$/, '')}:CANARY/ZP11.260918.007/16484274:user/release-keys`,
@@ -400,6 +424,18 @@ async function apply(): Promise<void> {
               aria-hidden="true"
             />
           </template>
+        </MiuixBasicComponent>
+      </MiuixCard>
+
+      <MiuixCard v-if="stateStatus === 'ready'" class="pif-card" press-feedback="none">
+        <MiuixBasicComponent
+          clickable
+          :disabled="busy || localPifBusy || preview"
+          :title="tr('pif_generate_local_title', 'Generate local pif.json')"
+          :summary="tr('pif_generate_local_desc', 'Create /sdcard/Download/pif.json from this device\'s fingerprint, manufacturer, model, security patch and SDK.')"
+          @click="generateLocalPif"
+        >
+          <template #start><MiuixIcon :icon="Import" :size="23" /></template>
         </MiuixBasicComponent>
       </MiuixCard>
 
